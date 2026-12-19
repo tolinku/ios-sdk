@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+
+- A check-in after `configure`. The SDK posts its name and version to
+  `/v1/api/sdk/hello` once, in the background, with a 10 second limit and no
+  retries; it never blocks startup and never throws. Release builds send it
+  once per app version (the version and build are kept in `UserDefaults` under
+  `tolinku_hello_app_version`, and only after the server answers 2xx); debug
+  builds send it on every configure and log one line from the answer:
+  `Tolinku ready: Appspace "Pantry" (publishable key)`, the server's reason
+  when the key is wrong, or that the base URL couldn't be reached. Release
+  builds log nothing. It is never billed. Turn it off with
+  `sendHello: false` to `configure(apiKey:baseURL:sendHello:)`.
+
+### Changed
+
+- Deferred deep links no longer need the Appspace ID. `claimByToken`,
+  `claimBySignals` and `claimDeferredLink` now send the publishable key in
+  `X-API-Key`, and the server takes the Appspace from it. `appspaceId` is
+  optional on `claimBySignals(appspaceId:...)` and
+  `claimDeferredLink(appspaceId:force:)`, and is left out of the request when
+  nil or blank. Calls that pass it compile and work as before, as long as it is
+  the key's own Appspace (a different one is answered with 403).
+- `claimDeferredLink` no longer throws `invalidConfiguration` for a blank
+  `appspaceId`; it claims with the key's Appspace instead.
+- `ClaimBySignalsRequest.appspaceId` is now `String?`.
+
 ## 0.8.3
 
 ### Added

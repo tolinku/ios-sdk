@@ -8,7 +8,7 @@ import os.log
 public final class Tolinku: Sendable {
 
     /// The current SDK version string.
-    public static let sdkVersion = "0.8.3"
+    public static let sdkVersion = "0.9.0"
 
     // MARK: - Singleton
 
@@ -18,7 +18,7 @@ public final class Tolinku: Sendable {
     /// The backing storage for the shared instance.
     private nonisolated(unsafe) static var _shared: Tolinku?
 
-    /// The shared instance. Only available after ``configure(apiKey:baseURL:)`` has been called.
+    /// The shared instance. Only available after ``configure(apiKey:baseURL:sendHello:)`` has been called.
     ///
     /// Returns nil if the SDK has not been configured yet. Use ``requireShared()`` for
     /// a throwing accessor that produces a clear error instead of returning nil.
@@ -102,9 +102,18 @@ public final class Tolinku: Sendable {
     /// - Parameters:
     ///   - apiKey: Your Tolinku publishable API key (e.g. "tolk_pub_..."). Must not be empty.
     ///   - baseURL: The base URL of your Tolinku instance. Defaults to "https://api.tolinku.com".
+    ///   - sendHello: Whether to check in with Tolinku once configured. On by
+    ///     default. The check-in runs in the background and never throws; it is
+    ///     sent once per app version in release builds and on every configure
+    ///     in debug builds, where the SDK logs one line saying whether the key
+    ///     works. Never billed. Pass false to turn it off entirely.
     /// - Throws: ``TolinkuError/invalidConfiguration(_:)`` if apiKey is empty.
     @discardableResult
-    public static func configure(apiKey: String, baseURL: String = "https://api.tolinku.com") throws -> Tolinku {
+    public static func configure(
+        apiKey: String,
+        baseURL: String = "https://api.tolinku.com",
+        sendHello: Bool = true
+    ) throws -> Tolinku {
         lock.lock()
         defer { lock.unlock() }
 
@@ -140,6 +149,17 @@ public final class Tolinku: Sendable {
         let client = Client(apiKey: trimmedKey, baseURL: trimmedURL)
         let instance = Tolinku(client: client)
         _shared = instance
+
+        // Fire and forget: configure returns straight away and nothing waits
+        // on the answer. Read here rather than in the task so the values are
+        // plain Sendable ones by the time they cross into it.
+        if sendHello {
+            let debug = Hello.isDebugBuild
+            let appVersion = Hello.currentAppVersion
+            Task.detached(priority: .utility) {
+                await Hello.send(client: client, debug: debug, appVersion: appVersion)
+            }
+        }
         return instance
     }
 
@@ -251,7 +271,7 @@ public final class Tolinku: Sendable {
     ///
     /// This method flushes any remaining analytics events, cancels background tasks,
     /// removes notification observers, and clears the shared instance. After calling
-    /// this, you can call ``configure(apiKey:baseURL:)`` again to reinitialize the SDK.
+    /// this, you can call ``configure(apiKey:baseURL:sendHello:)`` again to reinitialize the SDK.
     ///
     /// Prefer ``destroy()``, which is the name every Tolinku SDK uses.
     /// Clears the shared instance under the lock and returns what it was.

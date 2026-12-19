@@ -100,16 +100,83 @@ final class DeferredClaimOnceTests: XCTestCase {
         XCTAssertEqual(MockURLProtocol.requestLog.count, 2)
     }
 
-    func testRejectsABlankAppspaceId() async throws {
+    func testTreatsABlankAppspaceIdAsLeftOut() async throws {
+        // A blank id used to be refused. The key names the Appspace now, so an
+        // unset configuration value claims with the key's Appspace instead.
         respond(status: 200, body: linkJSON)
 
+        let link = try await deferred.claimDeferredLink(appspaceId: "   ")
+
+        XCTAssertEqual(link?.deepLinkPath, "/product/42")
+        let request = try XCTUnwrap(MockURLProtocol.requestLog.first)
+        let body = try XCTUnwrap(sentJSON(request))
+        XCTAssertNil(body["appspace_id"])
+    }
+
+    // MARK: - The key instead of the Appspace ID
+
+    func testClaimDeferredLinkWithoutAnIdSendsTheKeyAndNoAppspaceId() async throws {
+        respond(status: 200, body: linkJSON)
+
+        let link = try await deferred.claimDeferredLink()
+
+        XCTAssertEqual(link?.deepLinkPath, "/product/42")
+        let request = try XCTUnwrap(MockURLProtocol.requestLog.first)
+        XCTAssertEqual(request.url?.path, "/v1/api/deferred/claim-by-signals")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-API-Key"), "tolk_pub_test")
+        let body = try XCTUnwrap(sentJSON(request))
+        XCTAssertNil(body["appspace_id"], "appspace_id must be left out when it isn't given")
+        XCTAssertNotNil(body["timezone"], "the signals are still sent")
+    }
+
+    func testClaimBySignalsWithoutAnIdSendsTheKeyAndNoAppspaceId() async throws {
+        respond(status: 200, body: linkJSON)
+
+        _ = try await deferred.claimBySignals()
+
+        let request = try XCTUnwrap(MockURLProtocol.requestLog.first)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-API-Key"), "tolk_pub_test")
+        let body = try XCTUnwrap(sentJSON(request))
+        XCTAssertNil(body["appspace_id"])
+    }
+
+    func testAnIdThatIsPassedIsStillSentAlongsideTheKey() async throws {
+        // Existing callers keep sending what they sent before, plus the key.
+        respond(status: 200, body: linkJSON)
+
+        _ = try await deferred.claimBySignals(appspaceId: "app123")
+
+        let request = try XCTUnwrap(MockURLProtocol.requestLog.first)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-API-Key"), "tolk_pub_test")
+        XCTAssertEqual(sentJSON(request)?["appspace_id"] as? String, "app123")
+    }
+
+    func testClaimByTokenSendsTheKey() async throws {
+        respond(status: 200, body: linkJSON)
+
+        _ = try await deferred.claimByToken("tok_1")
+
+        let request = try XCTUnwrap(MockURLProtocol.requestLog.first)
+        XCTAssertEqual(request.url?.path, "/v1/api/deferred/claim")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-API-Key"), "tolk_pub_test")
+        XCTAssertFalse(request.url?.query?.contains("appspace_id") ?? false)
+    }
+
+    func testAMismatchedIdIsNotRecordedAsAnAttempt() async throws {
+        // The server answers 403 when the id and the key's Appspace differ.
+        // That is a mistake to fix, not an answer, so the next launch may ask.
+        respond(status: 403, body: "{\"error\":\"appspace_id does not match the key\"}")
+
         do {
-            _ = try await deferred.claimDeferredLink(appspaceId: "   ")
-            XCTFail("Expected a blank appspaceId to be rejected")
-        } catch TolinkuError.invalidConfiguration {
-            // Expected.
+            _ = try await deferred.claimDeferredLink(appspaceId: "other")
+            XCTFail("Expected the 403 to surface")
+        } catch TolinkuError.httpError(let statusCode, _, _) {
+            XCTAssertEqual(statusCode, 403)
         }
-        XCTAssertEqual(MockURLProtocol.requestLog.count, 0, "Nothing should be sent for a blank id")
+
+        respond(status: 200, body: linkJSON)
+        let retried = try await deferred.claimDeferredLink()
+        XCTAssertEqual(retried?.deepLinkPath, "/product/42")
     }
 
     func testClaimBySignalsStillAsksEveryTime() async throws {

@@ -16,7 +16,7 @@ final class DestroyAliasTests: XCTestCase {
     }
 
     func testDestroyClearsTheSharedInstance() async throws {
-        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com", sendHello: false)
         XCTAssertNotNil(Tolinku.shared)
 
         await Tolinku.destroy()
@@ -24,20 +24,20 @@ final class DestroyAliasTests: XCTestCase {
     }
 
     func testShutdownStillWorks() async throws {
-        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com", sendHello: false)
 
         await Tolinku.shutdown()
         XCTAssertNil(Tolinku.shared, "shutdown() must keep working alongside destroy()")
     }
 
     func testCanConfigureAgainAfterEitherName() async throws {
-        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com", sendHello: false)
         await Tolinku.destroy()
-        try Tolinku.configure(apiKey: "tolk_pub_second", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_second", baseURL: "https://links.example.com", sendHello: false)
         XCTAssertEqual(try Tolinku.requireShared().client.apiKey, "tolk_pub_second")
 
         await Tolinku.shutdown()
-        try Tolinku.configure(apiKey: "tolk_pub_third", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_third", baseURL: "https://links.example.com", sendHello: false)
         XCTAssertEqual(try Tolinku.requireShared().client.apiKey, "tolk_pub_third")
     }
 

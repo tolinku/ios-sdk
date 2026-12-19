@@ -11,14 +11,14 @@ final class TolinkuTests: XCTestCase {
     // MARK: - Configuration
 
     func testConfigureSetsSharedInstance() throws {
-        try Tolinku.configure(apiKey: "tolk_pub_test_123", baseURL: "https://links.example.com")
+        try Tolinku.configure(apiKey: "tolk_pub_test_123", baseURL: "https://links.example.com", sendHello: false)
         let instance = try Tolinku.requireShared()
         XCTAssertEqual(instance.client.apiKey, "tolk_pub_test_123")
         XCTAssertEqual(instance.client.baseURL, "https://links.example.com")
     }
 
     func testConfigureStripsTrailingSlash() throws {
-        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com/")
+        try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://links.example.com/", sendHello: false)
         let instance = try Tolinku.requireShared()
         XCTAssertEqual(instance.client.baseURL, "https://links.example.com")
     }

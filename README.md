@@ -39,12 +39,23 @@ import TolinkuSDK
 // Configure the SDK (typically in AppDelegate or App init)
 let tolinku = try Tolinku.configure(apiKey: "tolk_pub_your_api_key")
 
+// Recover the link that led to this install (first launch). No Appspace ID
+// needed: the SDK sends your publishable key, which names the Appspace.
+if let link = try await tolinku.deferred.claimDeferredLink() {
+    navigateTo(link.deepLinkPath)
+}
+
 // Identify a user
 tolinku.setUserId("user_123")
 
 // Track a custom event
 await tolinku.track("purchase", properties: ["plan": .string("growth")])
 ```
+
+In debug builds the SDK logs one line saying whether the key works, for example
+`Tolinku ready: Appspace "Pantry" (publishable key)`, or what's wrong with it.
+Release builds log nothing. See [Configuration Options](#configuration-options)
+to turn the check off.
 
 ## Set it up with your AI tool
 
@@ -145,15 +156,20 @@ if let link = try await deferred.claimByToken("abc123") {
     print(link.deepLinkPath) // e.g. "/merchant/xyz"
 }
 
-// Claim by device signal matching. Timezone, language, screen size, pixel ratio and
-// OS version are collected for you.
-if let link = try await deferred.claimBySignals(appspaceId: "64f0a1b2c3d4e5f60718") {
+// Claim by device signal matching, once per install. Timezone, language, screen size,
+// pixel ratio and OS version are collected for you.
+if let link = try await deferred.claimDeferredLink() {
     navigateTo(link.deepLinkPath)
 }
 ```
 
-`appspaceId` is your Appspace ID, not your subdomain or slug. Copy it from the dashboard
-under **Integrate** or **Settings**. It looks like `64f0a1b2c3d4e5f60718`.
+Both calls send your publishable key, and Tolinku takes the Appspace from it, so
+there's no Appspace ID to pass. Code that already passes one
+(`claimDeferredLink(appspaceId: "64f0a1b2c3d4e5f60718")`) keeps working, as long as
+it's the key's own Appspace.
+
+`claimDeferredLink()` remembers that it has asked, so calling it on every launch is
+safe. `claimBySignals()` asks every time it's called.
 
 
 ### Universal Link Handling
@@ -237,7 +253,8 @@ if let link = await Tolinku.shared?.links.resolve(url) {
 // Full configuration
 let tolinku = try Tolinku.configure(
     apiKey: "tolk_pub_your_api_key",    // Required. Your Tolinku publishable API key.
-    baseURL: "https://api.tolinku.com" // Optional. API base URL.
+    baseURL: "https://api.tolinku.com", // Optional. API base URL.
+    sendHello: true                     // Optional. Check the key in at launch (default true).
 )
 
 // Set user identity at any time
@@ -247,13 +264,20 @@ tolinku.setUserId("user_123")
 await Tolinku.shutdown()
 ```
 
+After `configure`, the SDK checks in with Tolinku once in the background: it
+sends the SDK version with your key, and never blocks startup or throws. In
+release builds that happens once per app version; in debug builds on every
+launch, followed by one log line saying whether the key works (or that the SDK
+couldn't reach `baseURL`). It is never billed. Pass `sendHello: false` to turn
+it off.
+
 ## API Reference
 
 ### `Tolinku`
 
 | Method | Description |
 |--------|-------------|
-| `configure(apiKey:baseURL:)` | Initialize the SDK (static) |
+| `configure(apiKey:baseURL:sendHello:)` | Initialize the SDK (static) |
 | `shared` | Access the configured instance (static, optional) |
 | `requireShared()` | Access the configured instance or throw (static) |
 | `setUserId(_:)` | Set or clear the current user ID |
@@ -297,7 +321,8 @@ await Tolinku.shutdown()
 | Method | Description |
 |--------|-------------|
 | `claimByToken(_:)` | Claim a deferred link by token |
-| `claimBySignals(appspaceId:)` | Claim a deferred link by device signals |
+| `claimDeferredLink(appspaceId:force:)` | Claim the install's deferred link once (`appspaceId` optional) |
+| `claimBySignals(appspaceId:)` | Claim a deferred link by device signals (`appspaceId` optional) |
 
 ### `tolinku.messages`
 
@@ -316,7 +341,7 @@ generates when you archive, so there is nothing to add on your side.
 ### Required reason API
 
 It declares one: `NSPrivacyAccessedAPICategoryUserDefaults`, with reason
-`CA92.1`. The SDK stores three things in `UserDefaults.standard`, all read and
+`CA92.1`. The SDK stores four things in `UserDefaults.standard`, all read and
 written only by your app, with no app group and no shared container:
 
 | What | Where | Why |
@@ -324,6 +349,7 @@ written only by your app, with no app group and no shared container:
 | Dismissal state, impression counts, last-shown timestamps | `MessagePresenter` | Honours a message's `dismiss_days` suppression window and its display cap |
 | Cart id | `tolinku.ecommerce` | Ties cart events together across launches |
 | Claim once marker | `tolinku.deferred` | Stops a deferred link being claimed twice |
+| App version of the last check-in | `Tolinku.configure` | Sends the check-in once per app version rather than every launch |
 
 Nothing else in the package touches a required reason API. If that changes,
 `PrivacyManifestTests` fails before the release does.
@@ -340,7 +366,10 @@ sites. You do not need to add an ATT prompt on our account.
 The manifest declares the SDK's whole surface, which is almost certainly more
 than your integration uses. Use this to narrow your own App Store privacy label
 to what you actually call. Nothing here is sent on your behalf: `links.resolve`
-makes no analytics call, and `trackLinkOpen` is something you invoke.
+makes no analytics call, and `trackLinkOpen` is something you invoke. The one
+request the SDK makes by itself, the check-in after `configure`, sends only the
+SDK's name and version, with your key (plus the IP address and User-Agent every
+request carries).
 
 | Declared type | Triggered by | What is sent |
 |---|---|---|
