@@ -85,7 +85,7 @@ public final class Stamp: Sendable {
     /// not "certainly ours": the content can only be read once the person taps.
     public func isLikelyAvailable() async -> Bool {
         if DeferredDeepLink.alreadyAttempted() { return false }
-        #if canImport(UIKit) && !os(macOS)
+        #if os(iOS) || os(visionOS)
         if #available(iOS 16, *) {
             return await Self.clipboardLooksLikeALink()
         }
@@ -95,7 +95,7 @@ public final class Stamp: Sendable {
         #endif
     }
 
-    #if canImport(UIKit) && !os(macOS)
+    #if os(iOS) || os(visionOS)
     @available(iOS 16, *)
     @MainActor
     private static func clipboardLooksLikeALink() async -> Bool {
@@ -128,7 +128,8 @@ public final class Stamp: Sendable {
     ///   - pasted: What the person pasted.
     ///   - appspaceId: Optional, as for the other deferred claims: the API key
     ///     already says which Appspace this is. Nil or blank means left out.
-    ///   - clearClipboard: Remove our link from the clipboard once it is used.
+    ///   - clearClipboard: Remove our link from the clipboard once it is used, if
+    ///     nothing else was copied meanwhile. Done without reading the clipboard.
     /// - Returns: The link, or nil when there was nothing to claim.
     @discardableResult
     public func claim(
@@ -137,13 +138,22 @@ public final class Stamp: Sendable {
         clearClipboard: Bool = true
     ) async throws -> DeferredDeepLinkResponse? {
         guard let code = Self.code(in: pasted) else { return nil }
-        let link = try await claim(code: code, appspaceId: appspaceId)
-        #if canImport(UIKit) && !os(macOS)
+        #if os(iOS) || os(visionOS)
+        // Never read the clipboard's content here: outside the Paste tap that
+        // shows the "Allow Paste?" alert. Its change count is safe to read, and
+        // unchanged means it still holds the link just pasted.
+        var countBefore: Int?
         if clearClipboard {
-            // Writing to the clipboard never shows an alert. Only our own link
-            // is removed: if it is still what the clipboard holds, it goes.
+            countBefore = await MainActor.run { UIPasteboard.general.changeCount }
+        }
+        #endif
+        let link = try await claim(code: code, appspaceId: appspaceId)
+        #if os(iOS) || os(visionOS)
+        if let countBefore {
+            // The code is spent either way (used now, or already used or expired),
+            // so the link goes. Writing to the clipboard never shows an alert.
             await MainActor.run {
-                if UIPasteboard.general.string == pasted { UIPasteboard.general.items = [] }
+                if UIPasteboard.general.changeCount == countBefore { UIPasteboard.general.items = [] }
             }
         }
         #endif
@@ -188,14 +198,14 @@ public struct ClaimByStampRequest: Codable, Sendable {
     }
 }
 
-#if canImport(UIKit) && !os(macOS)
+#if os(iOS) || os(visionOS)
 
 /// Apple's Paste button, wired to Tolinku Stamp, for UIKit.
 ///
 /// Put it in onboarding with your own words around it, such as "Continue where
 /// you left off". Apple draws the button and sets its label; you can change its
-/// look through ``configuration`` but not its word. Tapping it never shows the
-/// "Allow Paste?" alert.
+/// look by passing a `configuration` to the initializer, but not its word.
+/// Tapping it never shows the "Allow Paste?" alert.
 ///
 /// ```swift
 /// let button = TolinkuStampButton { result in
@@ -216,19 +226,15 @@ public final class TolinkuStampButton: UIView {
     private let completion: Completion
     private let pasteControl: UIPasteControl
 
-    /// The Paste button's look (colours, corner style, icon and label).
-    public var configuration: UIPasteControl.Configuration {
-        get { pasteControl.configuration }
-    }
-
     public init(
         appspaceId: String? = nil,
-        configuration: UIPasteControl.Configuration = TolinkuStampButton.defaultConfiguration(),
+        configuration: UIPasteControl.Configuration? = nil,
         completion: @escaping Completion
     ) {
         self.appspaceId = appspaceId
         self.completion = completion
-        self.pasteControl = UIPasteControl(configuration: configuration)
+        // Read once, here: UIPasteControl doesn't pick up later changes to it.
+        self.pasteControl = UIPasteControl(configuration: configuration ?? Self.defaultConfiguration())
         super.init(frame: .zero)
         pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.plainText.identifier,
@@ -287,21 +293,31 @@ public final class TolinkuStampButton: UIView {
     private static func firstString(in providers: [NSItemProvider]) async -> String? {
         for provider in providers {
             if provider.canLoadObject(ofClass: NSString.self),
-               let text = await load(NSString.self, from: provider) {
-                return text as String
+               let text = await loadString(from: provider) {
+                return text
             }
             if provider.canLoadObject(ofClass: NSURL.self),
-               let url = await load(NSURL.self, from: provider) {
-                return (url as URL).absoluteString
+               let url = await loadURL(from: provider) {
+                return url.absoluteString
             }
         }
         return nil
     }
 
-    private static func load<T: NSItemProviderReading>(_ type: T.Type, from provider: NSItemProvider) async -> T? {
+    // String and URL, not NSString and NSURL: values that are Sendable can cross
+    // from the provider's completion queue under strict concurrency.
+    private static func loadString(from provider: NSItemProvider) async -> String? {
         await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: type) { object, _ in
-                continuation.resume(returning: object as? T)
+            _ = provider.loadObject(ofClass: String.self) { value, _ in
+                continuation.resume(returning: value)
+            }
+        }
+    }
+
+    private static func loadURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { value, _ in
+                continuation.resume(returning: value)
             }
         }
     }

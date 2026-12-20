@@ -180,18 +180,40 @@ install exactly, and iOS shows no "Allow Paste?" alert because the person chose 
 paste. Exact when the person taps through, best guess otherwise.
 
 ```swift
-let deferred = tolinku.deferred
+struct WelcomeView: View {
+    @State private var showPaste = false
 
-if await deferred.stamp.isLikelyAvailable() {
-    // UIKit: TolinkuStampButton. SwiftUI:
-    TolinkuStampPasteButton { result in
-        if case .success(let link?) = result { navigateTo(link.deepLinkPath) }
-        // nil or a failure: fall back with claimDeferredLink()
+    var body: some View {
+        VStack {
+            if showPaste {
+                Text("Continue where you left off")
+                TolinkuStampPasteButton { result in
+                    if case .success(let link?) = result {
+                        navigateTo(link.deepLinkPath)
+                    } else {
+                        Task { await fallBack() } // nothing to claim, or it failed
+                    }
+                }
+                Button("Skip") { Task { await fallBack() } }
+            }
+        }
+        .task {
+            showPaste = await Tolinku.shared?.deferred.stamp.isLikelyAvailable() ?? false
+            if !showPaste { await fallBack() }
+        }
     }
-} else if let link = try await deferred.claimDeferredLink() {
-    navigateTo(link.deepLinkPath)
+
+    func fallBack() async {
+        if let link = try? await Tolinku.shared?.deferred.claimDeferredLink() {
+            navigateTo(link.deepLinkPath)
+        }
+    }
 }
 ```
+
+In UIKit, `TolinkuStampButton { result in ... }` is the same button as a `UIView`.
+When the person skips, or moves on without pasting, call `claimDeferredLink()` so
+the install is still matched by device signals.
 
 `isLikelyAvailable()` only asks iOS whether the clipboard holds something like a
 link, which doesn't notify the person; nothing reads the clipboard until they tap
