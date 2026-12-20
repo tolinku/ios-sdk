@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0
+## 0.9.0
 
 ### Added
 
@@ -17,11 +17,6 @@
   claim; a miss is not, so `claimDeferredLink()` can still fall back to device
   signals. Needs the Stamp switch on in the
   Appspace's settings (Standard and up, and the trial).
-
-## 0.9.0
-
-### Added
-
 - A check-in after `configure`. The SDK posts its name and version to
   `/v1/api/sdk/hello` once, in the background, with a 10 second limit and no
   retries; it never blocks startup and never throws. Release builds send it
