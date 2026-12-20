@@ -12,8 +12,12 @@ public final class DeferredDeepLink: Sendable {
 
     private let client: Client
 
+    /// Exact matching on iPhone through the Paste button. See ``Stamp``.
+    public let stamp: Stamp
+
     init(client: Client) {
         self.client = client
+        self.stamp = Stamp(client: client)
     }
 
     /// Claim a deferred deep link using a token (from a URL query parameter).
@@ -91,11 +95,11 @@ public final class DeferredDeepLink: Sendable {
         return link
     }
 
-    private static func alreadyAttempted() -> Bool {
+    static func alreadyAttempted() -> Bool {
         UserDefaults.standard.string(forKey: claimedKey) != nil
     }
 
-    private static func rememberAttempt() {
+    static func rememberAttempt() {
         UserDefaults.standard.set(ISO8601DateFormatter().string(from: Date()), forKey: claimedKey)
     }
 

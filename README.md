@@ -171,6 +171,34 @@ it's the key's own Appspace.
 `claimDeferredLink()` remembers that it has asked, so calling it on every launch is
 safe. `claimBySignals()` asks every time it's called.
 
+#### Tolinku Stamp: exact matching on iPhone (iOS 16 and later)
+
+Signal matching is a best guess. With Stamp switched on for your Appspace (Standard
+and up), a tap on a store button on a Tolinku page also copies a link with a
+one-time code. After the install, show Apple's Paste button: one tap claims the
+install exactly, and iOS shows no "Allow Paste?" alert because the person chose to
+paste. Exact when the person taps through, best guess otherwise.
+
+```swift
+let deferred = tolinku.deferred
+
+if await deferred.stamp.isLikelyAvailable() {
+    // UIKit: TolinkuStampButton. SwiftUI:
+    TolinkuStampPasteButton { result in
+        if case .success(let link?) = result { navigateTo(link.deepLinkPath) }
+        // nil or a failure: fall back with claimDeferredLink()
+    }
+} else if let link = try await deferred.claimDeferredLink() {
+    navigateTo(link.deepLinkPath)
+}
+```
+
+`isLikelyAvailable()` only asks iOS whether the clipboard holds something like a
+link, which doesn't notify the person; nothing reads the clipboard until they tap
+Paste. Once used, the SDK removes its own link from the clipboard. A match is
+remembered like any deferred claim; a miss isn't, so the signal claim can still run.
+Apps with their own paste handling can call `deferred.stamp.claim(pasted:)`.
+
 
 ### Universal Link Handling
 
@@ -323,6 +351,8 @@ it off.
 | `claimByToken(_:)` | Claim a deferred link by token |
 | `claimDeferredLink(appspaceId:force:)` | Claim the install's deferred link once (`appspaceId` optional) |
 | `claimBySignals(appspaceId:)` | Claim a deferred link by device signals (`appspaceId` optional) |
+| `stamp.isLikelyAvailable()` | Whether the clipboard may hold a Stamp link, without reading it (iOS 16+) |
+| `stamp.claim(pasted:)` / `stamp.claim(code:)` | Claim the install by a pasted Stamp link or code |
 
 ### `tolinku.messages`
 
@@ -373,6 +403,7 @@ request carries).
 
 | Declared type | Triggered by | What is sent |
 |---|---|---|
+| Other Data Types | `TolinkuStampButton`, `TolinkuStampPasteButton`, `tolinku.deferred.stamp.claim` | Only after the person taps Paste: the one-time code from a Tolinku link they copied. Used once to find their click, then discarded. Not linked to an identity. |
 | Other Data Types | `tolinku.deferred.claimBySignals` | IANA timezone, BCP-47 language with region, screen size in points, pixel ratio, OS version. Compared against the signals recorded at click time, then discarded. Not linked to an identity. |
 | Product Interaction | `trackLinkOpen`, `track`, and the ecommerce interaction events (`viewItem`, `addToCart`, `removeFromCart`, `viewCart`, `addToWishlist`, `share`, `rate`) | The event name and whatever properties you attach |
 | Search History | `tolinku.ecommerce.search(term:)` | The term you pass |

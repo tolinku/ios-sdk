@@ -1,7 +1,8 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, stamp]
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
@@ -46,6 +47,33 @@ jobs:
               || { echo "$m has no NSPrivacyCollectedDataTypes"; exit 1; }
           done
           echo "manifest shipped in a bundle, parses, and declares both keys"
+
+  # The jobs above build for the Mac, where the package also compiles, and that
+  # skips everything behind canImport(UIKit): the Paste button for Tolinku Stamp,
+  # message presentation, the screen and device signals. This builds and tests
+  # the package for iPhone, on a simulator, so that code is compiled and its
+  # tests run somewhere before anyone installs it.
+  ios-simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -version
+      - name: Pick the newest iPhone simulator on the runner
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json, re, sys
+          d = json.load(sys.stdin)['devices']
+          def ver(k):
+              m = re.search(r'iOS-(\d+)-(\d+)', k)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          runtimes = sorted((k for k in d if 'iOS' in k), key=ver, reverse=True)
+          print(next(x['udid'] for k in runtimes for x in d[k] if x['name'].startswith('iPhone')))
+          ")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$udid"
+      - name: Build and test for iPhone
+        run: xcodebuild -scheme TolinkuSDK -destination "id=${{ steps.sim.outputs.udid }}" test
 
   # Swift 6 language mode is where this package has to end up: it turns the
   # data-race checks that are warnings under the 5.x language mode into errors.
