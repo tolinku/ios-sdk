@@ -12,11 +12,18 @@ public final class DeferredDeepLink: Sendable {
 
     private let client: Client
 
+    /// Exact matching on iPhone through the Paste button. See ``Stamp``.
+    public let stamp: Stamp
+
     init(client: Client) {
         self.client = client
+        self.stamp = Stamp(client: client)
     }
 
     /// Claim a deferred deep link using a token (from a URL query parameter).
+    ///
+    /// Sends the publishable key the SDK was configured with, so the server
+    /// knows which Appspace the token belongs to.
     ///
     /// - Parameter token: The deferred link token.
     /// - Returns: The claimed deep link info, or nil if no match was found.
@@ -26,7 +33,7 @@ public final class DeferredDeepLink: Sendable {
             let response: DeferredDeepLinkResponse = try await client.get(
                 path: "/v1/api/deferred/claim",
                 queryItems: queryItems,
-                authenticated: false
+                authenticated: true
             )
             return response
         } catch TolinkuError.httpError(let statusCode, _, _) where statusCode == 404 {
@@ -48,7 +55,8 @@ public final class DeferredDeepLink: Sendable {
     /// There is no Play Install Referrer on iOS, so this is signal matching with
     /// the bookkeeping that makes calling it safe. That bookkeeping is the
     /// point: a claim is consumed the first time it succeeds, so an app calling
-    /// ``claimBySignals(appspaceId:)`` on every launch asks again after the
+    /// ``claimBySignals(appspaceId:timezone:language:screenWidth:screenHeight:devicePixelRatio:osVersion:)``
+    /// on every launch asks again after the
     /// answer is already spent, and every one of those asks is recorded as a
     /// miss. The match rate in the dashboard then falls towards zero while the
     /// integration is working correctly, which is hard to diagnose from outside.
@@ -59,25 +67,23 @@ public final class DeferredDeepLink: Sendable {
     /// call also tries the install referrer before falling back to signals.
     ///
     /// - Parameters:
-    ///   - appspaceId: The Appspace ID to match against.
+    ///   - appspaceId: Optional. The server takes the Appspace from the
+    ///     publishable key the SDK was configured with, so this can be left out.
+    ///     When passed it must be that key's Appspace, or the server answers 403.
+    ///     A blank value is treated as left out.
     ///   - force: Claim again even if an attempt was already recorded. For tests.
     /// - Returns: The matched deep link info, or nil if there was no match or an
     ///   attempt was already made.
-    /// - Throws: ``TolinkuError/invalidConfiguration(_:)`` if `appspaceId` is
-    ///   blank, or whatever ``claimBySignals(appspaceId:)`` throws. A throw
-    ///   leaves the attempt unrecorded, so the next launch is free to try again:
-    ///   losing an install's attribution to one bad connection, or to an
-    ///   `appspaceId` that is about to be corrected, is worse than one extra
-    ///   request.
+    /// - Throws: Whatever ``claimBySignals(appspaceId:timezone:language:screenWidth:screenHeight:devicePixelRatio:osVersion:)``
+    ///   throws. A throw leaves the attempt unrecorded, so the next launch is
+    ///   free to try again: losing an install's attribution to one bad
+    ///   connection, or to a key or `appspaceId` that is about to be corrected,
+    ///   is worse than one extra request.
     @discardableResult
     public func claimDeferredLink(
-        appspaceId: String,
+        appspaceId: String? = nil,
         force: Bool = false
     ) async throws -> DeferredDeepLinkResponse? {
-        guard !appspaceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw TolinkuError.invalidConfiguration("appspaceId must not be blank for claimDeferredLink")
-        }
-
         if !force && Self.alreadyAttempted() { return nil }
 
         // A nil here is the 404 that claimBySignals already turns into "nothing
@@ -89,11 +95,11 @@ public final class DeferredDeepLink: Sendable {
         return link
     }
 
-    private static func alreadyAttempted() -> Bool {
+    static func alreadyAttempted() -> Bool {
         UserDefaults.standard.string(forKey: claimedKey) != nil
     }
 
-    private static func rememberAttempt() {
+    static func rememberAttempt() {
         UserDefaults.standard.set(ISO8601DateFormatter().string(from: Date()), forKey: claimedKey)
     }
 
@@ -109,8 +115,14 @@ public final class DeferredDeepLink: Sendable {
     /// comparison, so leaving one out is safe. One in the wrong shape is worse
     /// than none, which is why these are overrides rather than the only source.
     ///
+    /// The publishable key the SDK was configured with is sent with the request,
+    /// and the server matches against that key's Appspace, so `appspaceId` is
+    /// no longer needed.
+    ///
     /// - Parameters:
-    ///   - appspaceId: The Appspace ID to match against.
+    ///   - appspaceId: Optional. Left out of the request when nil or blank. When
+    ///     passed it must be the configured key's Appspace, or the server answers
+    ///     403.
     ///   - timezone: IANA identifier, overriding the device's.
     ///   - language: BCP-47 tag with region, overriding the device's.
     ///   - screenWidth: Screen width in points.
@@ -119,7 +131,7 @@ public final class DeferredDeepLink: Sendable {
     ///   - osVersion: Version compared on its leading digits.
     /// - Returns: The matched deep link info, or nil if no match was found.
     public func claimBySignals(
-        appspaceId: String,
+        appspaceId: String? = nil,
         timezone: String? = nil,
         language: String? = nil,
         screenWidth: Int? = nil,
@@ -210,7 +222,9 @@ public final class DeferredDeepLink: Sendable {
         }
 
         let body = ClaimBySignalsRequest(
-            appspaceId: appspaceId,
+            // Left out of the JSON when nil: the server then takes the key's
+            // Appspace. Trimmed otherwise, like every other override here.
+            appspaceId: override(appspaceId),
             timezone: override(timezone) ?? collectedTimezone,
             language: override(language) ?? collectedLanguage,
             screenWidth: override(screenWidth) ?? collectedWidth,
@@ -223,7 +237,7 @@ public final class DeferredDeepLink: Sendable {
             let response: DeferredDeepLinkResponse = try await client.post(
                 path: "/v1/api/deferred/claim-by-signals",
                 body: body,
-                authenticated: false
+                authenticated: true
             )
             return response
         } catch TolinkuError.httpError(let statusCode, _, _) where statusCode == 404 {

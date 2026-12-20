@@ -15,7 +15,7 @@ public enum TolinkuError: Error, LocalizedError, Sendable {
     /// Failed to decode the response body.
     case decodingFailed(Error)
 
-    /// The SDK has not been configured. Call ``Tolinku/configure(apiKey:baseURL:)`` first.
+    /// The SDK has not been configured. Call ``Tolinku/configure(apiKey:baseURL:sendHello:)`` first.
     case notConfigured
 
     /// A network-level error occurred (e.g. no connectivity, timeout, DNS failure).

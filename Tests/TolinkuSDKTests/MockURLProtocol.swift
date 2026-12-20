@@ -72,3 +72,27 @@ func makeMockSession() -> URLSession {
     config.protocolClasses = [MockURLProtocol.self]
     return URLSession(configuration: config)
 }
+
+/// The JSON object a logged request sent, or nil if it sent none.
+///
+/// URLSession hands a protocol the body as a stream rather than in `httpBody`,
+/// so this reads whichever is there.
+func sentJSON(_ request: URLRequest) -> [String: Any]? {
+    var data = request.httpBody
+    if data == nil, let stream = request.httpBodyStream {
+        stream.open()
+        defer { stream.close() }
+        var buffer = Data()
+        let size = 1024
+        let chunk = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+        defer { chunk.deallocate() }
+        while stream.hasBytesAvailable {
+            let read = stream.read(chunk, maxLength: size)
+            if read <= 0 { break }
+            buffer.append(chunk, count: read)
+        }
+        data = buffer
+    }
+    guard let data else { return nil }
+    return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+}

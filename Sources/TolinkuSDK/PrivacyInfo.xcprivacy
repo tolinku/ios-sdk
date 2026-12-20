@@ -10,11 +10,11 @@
   UserDefaults, which is on the required reason API list, so an app embedding
   this package inherits that call. Without this declaration App Store Connect
   answers an upload with ITMS-91053, and the developer has to work out which of
-  their dependencies caused it. Three files here use it: MessagePresenter for
-  message frequency capping, Ecommerce for the cart id, and DeferredDeepLink for
-  the claim once marker. All three are UserDefaults.standard, read and written by
-  the app itself, with no app group and no shared container, which is the CA92.1
-  reason exactly.
+  their dependencies caused it. Four files here use it: MessagePresenter for
+  message frequency capping, Ecommerce for the cart id, DeferredDeepLink for
+  the claim once marker, and Hello for the app version of the last check-in.
+  All four are UserDefaults.standard, read and written by the app itself, with
+  no app group and no shared container, which is the CA92.1 reason exactly.
 
   NSPrivacyCollectedDataTypes is not required of an SDK that is not on Apple's
   commonly used list, and Tolinku is not. It is here because the developer
@@ -59,6 +59,8 @@
       Apple's list has no category for coarse device characteristics, so they
       sit under Other Data Types. Sent only when claimBySignals is called, held
       against a click rather than a person, and not linked to an identity.
+      Tolinku Stamp's one-time code is the same kind of data: read only after
+      the person taps Paste, used once to find their click, then discarded.
     -->
     <dict>
       <key>NSPrivacyCollectedDataType</key>

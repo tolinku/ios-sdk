@@ -333,7 +333,9 @@ public struct DeferredDeepLinkResponse: Codable, Sendable {
 
 /// Request body for claiming a deferred link by device signals.
 public struct ClaimBySignalsRequest: Codable, Sendable {
-    public let appspaceId: String
+    /// Nil leaves `appspace_id` out of the JSON, and the server takes the
+    /// Appspace from the `X-API-Key` header instead.
+    public let appspaceId: String?
     public let timezone: String
     public let language: String
     public let screenWidth: Int
@@ -352,7 +354,7 @@ public struct ClaimBySignalsRequest: Codable, Sendable {
     }
 
     public init(
-        appspaceId: String,
+        appspaceId: String?,
         timezone: String,
         language: String,
         screenWidth: Int,
