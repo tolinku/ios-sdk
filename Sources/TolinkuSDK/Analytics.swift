@@ -134,7 +134,9 @@ public final class Analytics: Sendable {
 
     #if canImport(UIKit)
     /// The notification observer token, stored so we can remove it on shutdown.
-    private nonisolated(unsafe) let backgroundObserver: NSObjectProtocol?
+    /// A var set at the end of init: registering needs `self`, which Swift only
+    /// allows once every stored property has a value.
+    private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
     #endif
 
     init(client: Client) {
