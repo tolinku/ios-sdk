@@ -146,7 +146,7 @@ public final class Tolinku: Sendable {
             )
         }
 
-        let client = Client(apiKey: trimmedKey, baseURL: trimmedURL)
+        let client = Client(apiKey: trimmedKey, baseURL: trimmedURL, session: sessionForConfigure)
         let instance = Tolinku(client: client)
         _shared = instance
 
@@ -295,6 +295,11 @@ public final class Tolinku: Sendable {
         _shared = nil
         return instance
     }
+
+    /// The session `configure` gives its client. Always `.shared` in apps;
+    /// tests swap in a mocked one, since the iOS simulator's shared session
+    /// does not reliably consult globally registered URLProtocol classes.
+    nonisolated(unsafe) static var sessionForConfigure: URLSession = .shared
 
     public static func shutdown() async {
         guard let instance = takeSharedInstance() else { return }

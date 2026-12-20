@@ -21,7 +21,7 @@ final class HelloTests: XCTestCase {
 
     override func tearDown() async throws {
         await Tolinku.shutdown()
-        URLProtocol.unregisterClass(MockURLProtocol.self)
+        Tolinku.sessionForConfigure = .shared
         MockURLProtocol.reset()
         UserDefaults.standard.removeObject(forKey: Hello.lastSentAppVersionKey)
         try await super.tearDown()
@@ -221,11 +221,10 @@ final class HelloTests: XCTestCase {
     }
 
     func testConfigureWithSendHelloFalseSendsNothing() async throws {
-        // configure uses URLSession.shared, which consults globally registered
-        // protocol classes. Removed again in tearDown.
+        // configure's client gets a mocked session; put back in tearDown.
         // A configured SDK left by an earlier test would make configure return early.
         await Tolinku.shutdown()
-        URLProtocol.registerClass(MockURLProtocol.self)
+        Tolinku.sessionForConfigure = makeMockSession()
         respond(status: 200, body: readyJSON)
 
         try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://hello-off.example.com", sendHello: false)
@@ -236,7 +235,7 @@ final class HelloTests: XCTestCase {
 
     func testConfigureSendsHelloByDefault() async throws {
         await Tolinku.shutdown()
-        URLProtocol.registerClass(MockURLProtocol.self)
+        Tolinku.sessionForConfigure = makeMockSession()
         respond(status: 200, body: readyJSON)
 
         try Tolinku.configure(apiKey: "tolk_pub_test", baseURL: "https://hello-on.example.com")
